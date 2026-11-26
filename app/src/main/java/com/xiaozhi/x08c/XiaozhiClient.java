@@ -21,7 +21,9 @@ import java.util.concurrent.TimeUnit;
 public final class XiaozhiClient {
     private static final int INPUT_SAMPLE_RATE = 16000;
     private static final int DEFAULT_OUTPUT_SAMPLE_RATE = 24000;
-    private static final long RECONNECT_DELAY_SECONDS = 3L;
+    private static final int CONNECT_TIMEOUT_MS = 10000;
+    private static final long PING_INTERVAL_MS = 25000L;
+    private static final long[] RECONNECT_DELAYS_SECONDS = {2L, 5L, 10L, 20L, 30L};
     private static final int MAX_OUTBOUND_QUEUE = 128;
 
     /** Manual listen mode: the client sends listen stop when the button is released. */
@@ -58,7 +60,7 @@ public final class XiaozhiClient {
     private boolean connecting;
     private boolean connected;
     private boolean desiredConnected;
-    private boolean reconnectAttempted;
+    private int reconnectAttempts;
     private boolean closed;
     private boolean ready;
     private boolean listening;
@@ -79,7 +81,7 @@ public final class XiaozhiClient {
         });
     }
 
-    /** Starts a new connection cycle. At most one automatic reconnect is made per cycle. */
+    /** Starts a new connection cycle with automatic exponential-backoff reconnects. */
     public void connect() {
         long connectGeneration = 0L;
         boolean alreadyClosed;
@@ -92,7 +94,7 @@ public final class XiaozhiClient {
                 desiredConnected = true;
                 connecting = true;
                 connected = false;
-                reconnectAttempted = false;
+                reconnectAttempts = 0;
                 resetSessionStateLocked();
                 connectGeneration = ++generation;
             }
@@ -296,8 +298,11 @@ public final class XiaozhiClient {
                 throw new IllegalStateException("Server URL is empty");
             }
 
-            WebSocket socket = new WebSocketFactory().createSocket(serverUrl);
+            WebSocketFactory factory = new WebSocketFactory();
+            factory.setConnectionTimeout(CONNECT_TIMEOUT_MS);
+            WebSocket socket = factory.createSocket(serverUrl);
             createdSocket = socket;
+            socket.setPingInterval(PING_INTERVAL_MS);
             socket.addHeader("Authorization", "Bearer " + settings.getToken());
             socket.addHeader("Protocol-Version", "1");
             socket.addHeader("Device-Id", settings.getDeviceId());
@@ -328,18 +333,21 @@ public final class XiaozhiClient {
             WebSocket failedSocket, long connectGeneration, Exception error) {
         boolean current = false;
         boolean wasSpeaking = false;
+        boolean reconnect = false;
+        long delaySeconds = RECONNECT_DELAYS_SECONDS[0];
         synchronized (lock) {
             if (connectGeneration == generation
                     && !closed
                     && desiredConnected
                     && (failedSocket == null || webSocket == null || failedSocket == webSocket)) {
                 current = true;
-                desiredConnected = false;
-                connecting = false;
+                connecting = true;
                 connected = false;
                 webSocket = null;
                 wasSpeaking = speaking;
                 resetSessionStateLocked();
+                reconnect = true;
+                delaySeconds = nextReconnectDelaySecondsLocked();
             }
         }
 
@@ -349,7 +357,12 @@ public final class XiaozhiClient {
                 notifySpeaking(false);
             }
             disconnectSocket(failedSocket);
-            notifyState("disconnected", false);
+            if (reconnect) {
+                notifyState("reconnecting", false);
+                scheduleConnect(connectGeneration, delaySeconds);
+            } else {
+                notifyState("disconnected", false);
+            }
         } else if (failedSocket != null) {
             // A manual disconnect/close won the race with the connection attempt.
             try {
@@ -367,6 +380,7 @@ public final class XiaozhiClient {
             }
             connecting = false;
             connected = true;
+            reconnectAttempts = 0;
             resetSessionStateLocked();
         }
         notifyState("connected", false);
@@ -495,23 +509,22 @@ public final class XiaozhiClient {
     private void handleDisconnected(WebSocket socket) {
         final long reconnectGeneration;
         final boolean reconnect;
-        final boolean wasConnected;
         final boolean wasSpeaking;
+        long delaySeconds = RECONNECT_DELAYS_SECONDS[0];
         synchronized (lock) {
             if (!isCurrentSocketLocked(socket)) {
                 return;
             }
             webSocket = null;
-            wasConnected = connected;
             connected = false;
             wasSpeaking = speaking;
             resetSessionStateLocked();
 
-            reconnect = wasConnected && desiredConnected && !closed && !reconnectAttempted;
+            reconnect = desiredConnected && !closed;
             if (reconnect) {
-                reconnectAttempted = true;
                 connecting = true;
                 reconnectGeneration = generation;
+                delaySeconds = nextReconnectDelaySecondsLocked();
             } else {
                 desiredConnected = false;
                 connecting = false;
@@ -524,8 +537,14 @@ public final class XiaozhiClient {
         }
         notifyState(reconnect ? "reconnecting" : "disconnected", false);
         if (reconnect) {
-            scheduleConnect(reconnectGeneration, RECONNECT_DELAY_SECONDS);
+            scheduleConnect(reconnectGeneration, delaySeconds);
         }
+    }
+
+    private long nextReconnectDelaySecondsLocked() {
+        int index = Math.min(reconnectAttempts, RECONNECT_DELAYS_SECONDS.length - 1);
+        reconnectAttempts++;
+        return RECONNECT_DELAYS_SECONDS[index];
     }
 
     private void handleSocketError(WebSocket socket, Exception error, String prefix) {
