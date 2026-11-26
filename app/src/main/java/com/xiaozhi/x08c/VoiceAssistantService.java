@@ -74,9 +74,9 @@ public class VoiceAssistantService extends Service {
     /** RMS below this counts as silence when gating the post-wake listen start. */
     private static final int WAKE_SILENCE_RMS_THRESHOLD = 150;
     /** Consecutive silent 60 ms frames required before the mic counts as quiet. */
-    private static final int WAKE_SILENCE_CONFIRM_FRAMES = 7; // ~420 ms
+    private static final int WAKE_SILENCE_CONFIRM_FRAMES = 4; // ~240 ms
     /** The post-wake silence gate never waits longer than this. */
-    private static final long WAKE_SILENCE_MAX_WAIT_MS = 3000L;
+    private static final long WAKE_SILENCE_MAX_WAIT_MS = 1500L;
 
     /**
      * Auto-listen window: after “小智小智” the user has this long to start
@@ -1393,7 +1393,7 @@ public class VoiceAssistantService extends Service {
      * network round trip; stopped as soon as the server TTS starts streaming.
      */
     private static final String[] WAKE_ACK_ASSETS = {
-            "wake_ack_wozai.wav", "wake_ack_ganma.wav", "wake_ack_ei.wav",
+            "wake_ack_wozai.wav",
     };
 
     private void playWakeAck() {
@@ -1454,7 +1454,7 @@ public class VoiceAssistantService extends Service {
         }
         setState(State.IDLE);
         scheduleIdleReturn();
-        notifyInfo("没有听到讲话，已返回待机；请说“小智小智”唤醒");
+        notifyInfo("没有听到讲话，已返回待机；请说“小玉小玉”唤醒");
     }
 
     /** Called on the main thread after “小爱同学” is detected. */
@@ -1577,7 +1577,7 @@ public class VoiceAssistantService extends Service {
                 return "聆听中（手动）";
             case IDLE:
             default:
-                return "待机，说“小智小智”唤醒";
+                return "待机，说“小玉小玉”唤醒";
         }
     }
 

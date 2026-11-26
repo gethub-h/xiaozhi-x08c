@@ -63,6 +63,8 @@ public class MainActivity extends Activity {
                 // and this activity binding are otherwise lost, which hid the
                 // listening indicator for the whole session.
                 assistantState = service.getAssistantState();
+                clientReady = service.isClientReady();
+                connectionText = clientReady ? "已连接" : "未连接";
                 updateWakeButton();
                 updateStatus();
                 updateConnectButton();
@@ -150,7 +152,7 @@ public class MainActivity extends Activity {
         DeviceIdentity.getDeviceId(this);
         setContentView(buildUi());
         updateServerLabel();
-        appendTranscript("系统", "说“小智小智”或“小屁小屁”唤醒小智，或点击说话；不会修改原厂小爱。");
+        appendTranscript("系统", "说“小玉小玉”或“嘿小玉”唤醒小玉，或点击说话；不会修改原厂小爱。");
 
         // Keep the foreground service alive regardless of this activity.
         Intent start = new Intent(this, VoiceAssistantService.class);
@@ -457,7 +459,7 @@ public class MainActivity extends Activity {
                 break;
             case IDLE:
             default:
-                text = "待机 · 说“小智小智”唤醒";
+                text = "待机 · 说“小玉小玉”唤醒";
                 color = MUTED;
                 break;
         }

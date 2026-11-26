@@ -56,7 +56,7 @@ public final class SherpaWakeWordEngine implements WakeWordEngine {
             }
             String keyword = result.keyword.trim();
             Log.i(TAG, "Keyword detected: " + keyword);
-            if (keyword.contains("小智") || keyword.contains("小屁")) {
+            if (keyword.contains("小玉") || keyword.contains("小智") || keyword.contains("小屁")) {
                 return KEYWORD_XIAOZHI;
             }
             if (keyword.contains("小爱")) {
